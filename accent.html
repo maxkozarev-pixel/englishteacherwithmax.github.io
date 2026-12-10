@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Проверка акцента | Englishteacherwithmax</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, 'Segoe UI', sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; padding: 20px; display: flex; justify-content: center; align-items: flex-start; }
+    .card { background: #fff; max-width: 640px; width: 100%; border-radius: 20px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,.2); }
+    h1 { font-size: 1.5rem; margin-bottom: 6px; color: #333; }
+    .sub { color: #777; font-size: .9rem; margin-bottom: 20px; }
+    select, button { width: 100%; padding: 12px; border-radius: 10px; font-size: 1rem; border: 2px solid #e0e0e0; margin-bottom: 12px; }
+    select:focus { outline: none; border-color: #667eea; }
+    button { background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; font-weight: 600; cursor: pointer; transition: transform .2s; }
+    button:hover:not(:disabled) { transform: translateY(-2px); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button.rec { background: #e53935; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(229,57,53,.5); } 50% { box-shadow: 0 0 0 12px rgba(229,57,53,0); } }
+    .phrase { background: #f5f7ff; border-left: 4px solid #667eea; padding: 14px 18px; border-radius: 10px; font-style: italic; color: #333; margin-bottom: 16px; }
+    #status { text-align: center; color: #666; font-size: .9rem; padding: 10px; }
+    #result { margin-top: 20px; display: none; }
+    .scores { display: grid; grid-template-columns: repeat(2,1fr); gap: 10px; margin-bottom: 16px; }
+    .score { background: #f7f8fc; padding: 14px; border-radius: 10px; text-align: center; }
+    .score .val { font-size: 1.6rem; font-weight: 700; color: #667eea; }
+    .score .lbl { font-size: .75rem; color: #888; text-transform: uppercase; }
+    .words { margin-top: 12px; }
+    .word { display: inline-block; padding: 6px 10px; margin: 3px; border-radius: 8px; font-size: .9rem; }
+    .w-good { background: #e8f5e9; color: #2e7d32; }
+    .w-mid  { background: #fff3e0; color: #ef6c00; }
+    .w-bad  { background: #ffebee; color: #c62828; }
+    .back { display: inline-block; margin-bottom: 20px; color: #667eea; text-decoration: none; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <a href="index.html" class="back">← На главную</a>
+    <h1>🎤 Accent Checker</h1>
+    <p class="sub">Проверка произношения и акцента</p>
+    
+    <select id="phrase">
+      <option>The quick brown fox jumps over the lazy dog.</option>
+      <option>She sells seashells by the seashore.</option>
+      <option>How much wood would a woodchuck chuck?</option>
+      <option>I scream, you scream, we all scream for ice cream.</option>
+    </select>
+    <div class="phrase" id="phraseDisplay"></div>
+    
+    <button id="record">🎙️ Записать (5 сек)</button>
+    <div id="status">Выбери фразу и нажми «Записать»</div>
+    
+    <div id="result">
+      <div class="scores">
+        <div class="score"><div class="val" id="pronScore">—</div><div class="lbl">Произношение</div></div>
+        <div class="score"><div class="val" id="accScore">—</div><div class="lbl">Точность</div></div>
+        <div class="score"><div class="val" id="fluScore">—</div><div class="lbl">Беглость</div></div>
+        <div class="score"><div class="val" id="compScore">—</div><div class="lbl">Полнота</div></div>
+      </div>
+      <div class="scores" style="margin-top: 10px; border-top: 2px dashed #ddd; padding-top: 16px;">
+        <div class="score"><div class="val" id="accAmerican" style="color: #1e88e5;">—</div><div class="lbl">Американский</div></div>
+        <div class="score"><div class="val" id="accBritish" style="color: #e53935;">—</div><div class="lbl">Британский</div></div>
+      </div>
+      <div class="words" id="words"></div>
+    </div>
+  </div>
+
+  <script>
+    // ⚠️ ВАЖНО: Замени этот адрес на публичный адрес твоего сервера, когда выложишь его в интернет (см. Шаг 2)
+    // Пока здесь localhost, страница будет работать только на твоем Mac.
+    const API_URL = 'http://localhost:3001/api/assess-pronunciation';
+
+    const phraseSelect = document.getElementById('phrase');
+    const phraseDisplay = document.getElementById('phraseDisplay');
+    const recordBtn = document.getElementById('record');
+    const statusEl = document.getElementById('status');
+    const resultEl = document.getElementById('result');
+    
+    const updatePhrase = () => phraseDisplay.textContent = phraseSelect.value;
+    phraseSelect.addEventListener('change', updatePhrase);
+    updatePhrase();
+    
+    let mediaRecorder, chunks = [];
+    
+    recordBtn.onclick = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        let mimeType = 'audio/webm; codecs=opus';
+        if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'audio/ogg; codecs=opus';
+        
+        mediaRecorder = new MediaRecorder(stream, { mimeType });
+        chunks = [];
+        mediaRecorder.ondataavailable = e => chunks.push(e.data);
+        
+        mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(chunks, { type: mimeType });
+          statusEl.textContent = '⏳ Анализ...';
+          resultEl.style.display = 'none';
+          
+          const fd = new FormData();
+          fd.append('audio', blob, 'rec.' + (mimeType.includes('ogg') ? 'ogg' : 'webm'));
+          fd.append('referenceText', phraseSelect.value);
+          fd.append('mimeType', mimeType);
+          
+          try {
+            const r = await fetch(API_URL, { method: 'POST', body: fd });
+            const data = await r.json();
+            if (!r.ok) throw new Error(data.details || data.error);
+            renderResult(data.azureResult);
+            statusEl.textContent = '✅ Готово!';
+          } catch (err) {
+            statusEl.textContent = '❌ Ошибка: ' + err.message;
+          }
+        };
+        
+        mediaRecorder.start();
+        recordBtn.disabled = true;
+        recordBtn.classList.add('rec');
+        recordBtn.textContent = '🎙️ Говорите... (5 сек)';
+        statusEl.textContent = '🎙️ Произнеси фразу';
+        
+        setTimeout(() => {
+          mediaRecorder.stop();
+          recordBtn.disabled = false;
+          recordBtn.classList.remove('rec');
+          recordBtn.textContent = '🎙️ Записать (5 сек)';
+        }, 5000);
+      } catch (err) { statusEl.textContent = '❌ Микрофон недоступен: ' + err.message; }
+    };
+    
+    function renderResult(r) {
+      const nbest = r.NBest && r.NBest[0];
+      if (!nbest) { statusEl.textContent = '⚠️ Не удалось распознать речь'; return; }
+      resultEl.style.display = 'block';
+      document.getElementById('pronScore').textContent = (nbest.PronScore ?? '—') + '%';
+      document.getElementById('accScore').textContent  = (nbest.AccuracyScore ?? '—') + '%';
+      document.getElementById('fluScore').textContent  = (nbest.FluencyScore ?? '—') + '%';
+      document.getElementById('compScore').textContent = (nbest.CompletenessScore ?? '—') + '%';
+      document.getElementById('accAmerican').textContent = (nbest.AccentAmerican ?? '—') + '%';
+      document.getElementById('accBritish').textContent = (nbest.AccentBritish ?? '—') + '%';
+      
+      const wordsEl = document.getElementById('words');
+      wordsEl.innerHTML = '';
+      (nbest.Words || []).forEach(w => {
+        const span = document.createElement('span');
+        const wordText = w.Word ? w.Word + ' ' : '';
+        span.className = 'word ' + (w.AccuracyScore >= 80 ? 'w-good' : w.AccuracyScore >= 50 ? 'w-mid' : 'w-bad');
+        span.textContent = wordText + '(' + (w.AccuracyScore ?? '') + ')';
+        wordsEl.appendChild(span);
+      });
+    }
+  </script>
+</body>
+</html>
